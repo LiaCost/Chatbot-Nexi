@@ -1,3 +1,10 @@
+"""
+banco/queries.py -- Queries Neo4j
+==================================
+Todas as operacoes de leitura e escrita no banco de dados.
+Usado por bot/estoque.py como unica fonte de dados.
+"""
+
 import os
 from neo4j import GraphDatabase
 from dotenv import load_dotenv
@@ -10,10 +17,10 @@ driver = GraphDatabase.driver(
 )
 
 
-#Estoque
+# -- Estoque -----------------------------------------------------------------
 
-def consultar_estoque(codigo_produto):
-    """Retorna nome, quantidade e mínimo de um produto pelo código."""
+def consultar_estoque(codigo_produto: str):
+    """Retorna nome, quantidade e minimo de um produto pelo codigo."""
     with driver.session() as session:
         result = session.run("""
             MATCH (p:Produto {codigo: $codigo})-[:TEM_ESTOQUE]->(e:Estoque)
@@ -23,7 +30,7 @@ def consultar_estoque(codigo_produto):
 
 
 def alertas_estoque_minimo():
-    """Retorna todos os produtos com quantidade abaixo do mínimo."""
+    """Retorna todos os produtos com quantidade abaixo do minimo."""
     with driver.session() as session:
         result = session.run("""
             MATCH (p:Produto)-[:TEM_ESTOQUE]->(e:Estoque)
@@ -34,7 +41,7 @@ def alertas_estoque_minimo():
         return result.data()
 
 
-def atualizar_estoque(codigo_produto, nova_quantidade):
+def atualizar_estoque(codigo_produto: str, nova_quantidade: float):
     """Atualiza a quantidade em estoque de um produto."""
     with driver.session() as session:
         session.run("""
@@ -43,9 +50,9 @@ def atualizar_estoque(codigo_produto, nova_quantidade):
         """, codigo=codigo_produto, quantidade=nova_quantidade)
 
 
-#Vendas
+# -- Vendas ------------------------------------------------------------------
 
-def registrar_venda(nome_cliente, codigo_produto, quantidade, data):
+def registrar_venda(nome_cliente: str, codigo_produto: str, quantidade: int, data: str):
     """Registra uma venda e desconta do estoque automaticamente."""
     with driver.session() as session:
         session.run("""
@@ -59,7 +66,7 @@ def registrar_venda(nome_cliente, codigo_produto, quantidade, data):
              quantidade=quantidade, data=data)
 
 
-def historico_cliente(nome_cliente):
+def historico_cliente(nome_cliente: str):
     """Retorna todas as compras de um cliente."""
     with driver.session() as session:
         result = session.run("""
@@ -70,10 +77,10 @@ def historico_cliente(nome_cliente):
         return result.data()
 
 
-#Fornecedores
+# -- Fornecedores ------------------------------------------------------------
 
-def consultar_fornecedor(codigo_produto):
-    """Retorna o fornecedor de um produto pelo código."""
+def consultar_fornecedor(codigo_produto: str):
+    """Retorna o fornecedor de um produto pelo codigo."""
     with driver.session() as session:
         result = session.run("""
             MATCH (p:Produto {codigo: $codigo})-[:FORNECIDO_POR]->(f:Fornecedor)
@@ -82,20 +89,24 @@ def consultar_fornecedor(codigo_produto):
         return result.single()
 
 
+# -- Analiticos --------------------------------------------------------------
 
-def produtos_mais_vendidos(limite=10):
-    """Retorna os produtos com maior volume de vendas."""
+def produtos_mais_vendidos(limite: int = 10):
+    """
+    Retorna os produtos com maior volume de vendas.
+    Corrigido: quantidade esta no relacionamento [:INCLUI], nao no no Venda.
+    """
     with driver.session() as session:
         result = session.run("""
-            MATCH (v:Venda)-[:INCLUI]->(p:Produto)
-            RETURN p.nome AS produto, sum(v.quantidade) AS total
+            MATCH (v:Venda)-[i:INCLUI]->(p:Produto)
+            RETURN p.nome AS produto, sum(i.quantidade) AS total
             ORDER BY total DESC
             LIMIT $limite
         """, limite=limite)
         return result.data()
 
 
-def produtos_comprados_juntos(codigo_produto):
+def produtos_comprados_juntos(codigo_produto: str):
     """Retorna produtos frequentemente comprados junto com o produto informado."""
     with driver.session() as session:
         result = session.run("""
