@@ -10,7 +10,7 @@ import logging
 import sys
 import os
 
-# Garante que a raiz do projeto esteja no path para importar banco/
+# garante que a raiz do projeto esteja no path para importar banco/
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from banco import queries
@@ -26,13 +26,15 @@ class EstoqueService:
 
     # -- Consultas -----------------------------------------------------------
 
-    def consultar_produto(self, codigo: str) -> dict:
+    def consultar_produto(self, termo: str) -> dict:
         """
-        Consulta um produto pelo codigo.
+        Consulta um produto pelo codigo ou nome.
+        Tenta codigo exato primeiro; se nao achar, busca por nome parcial.
         Retorna dicionario com status e dados do produto.
         """
         try:
-            resultado = queries.consultar_estoque(codigo)
+            # tenta por codigo exato primeiro
+            resultado = queries.consultar_estoque(termo)
             if resultado:
                 return {
                     "encontrado": True,
@@ -42,9 +44,24 @@ class EstoqueService:
                     "em_estoque": resultado["quantidade"] > 0,
                     "abaixo_minimo": resultado["quantidade"] < resultado["minimo"],
                 }
-            return {"encontrado": False, "codigo_buscado": codigo}
+
+            # se nao achou por codigo, tenta por nome
+            resultados = queries.buscar_produto_por_nome(termo)
+            if resultados:
+                r = resultados[0]  # pega o mais relevante
+                return {
+                    "encontrado": True,
+                    "nome": r["nome"],
+                    "quantidade": r["quantidade"],
+                    "minimo": r["minimo"],
+                    "em_estoque": r["quantidade"] > 0,
+                    "abaixo_minimo": r["quantidade"] < r["minimo"],
+                }
+
+            return {"encontrado": False, "codigo_buscado": termo}
+
         except Exception as e:
-            logger.error(f"Erro ao consultar produto {codigo}: {e}")
+            logger.error(f"Erro ao consultar produto {termo}: {e}")
             return {"encontrado": False, "erro": str(e)}
 
     def alertas_estoque(self) -> list[dict]:
@@ -65,17 +82,19 @@ class EstoqueService:
 
     # -- Vendas --------------------------------------------------------------
 
-    def registrar_venda(self, cliente: str, codigo: str, quantidade: int, data: str) -> dict:
+    def registrar_venda(self, cliente: str, termo: str, quantidade: int, data: str) -> dict:
         """
         Registra uma venda com validacao basica.
+        Aceita codigo ou nome do produto.
         Retorna dict com sucesso/erro.
         """
         if not isinstance(quantidade, int) or quantidade <= 0:
             return {"sucesso": False, "erro": "quantidade_invalida", "quantidade": quantidade}
 
-        info = self.consultar_produto(codigo)
+        # busca o produto para obter o codigo real
+        info = self.consultar_produto(termo)
         if not info.get("encontrado"):
-            return {"sucesso": False, "erro": "produto_inexistente", "codigo": codigo}
+            return {"sucesso": False, "erro": "produto_inexistente", "codigo": termo}
 
         if info["quantidade"] < quantidade:
             return {
@@ -86,7 +105,11 @@ class EstoqueService:
             }
 
         try:
-            queries.registrar_venda(cliente, codigo, quantidade, data)
+            # busca o codigo real do produto para registrar no banco
+            resultados = queries.buscar_produto_por_nome(info["nome"])
+            codigo_real = resultados[0]["codigo"] if resultados else termo
+
+            queries.registrar_venda(cliente, codigo_real, quantidade, data)
             return {
                 "sucesso": True,
                 "produto": info["nome"],
@@ -107,15 +130,36 @@ class EstoqueService:
 
     # -- Fornecedores --------------------------------------------------------
 
-    def consultar_fornecedor(self, codigo: str) -> dict:
-        """Retorna o fornecedor de um produto pelo codigo."""
+    def consultar_fornecedor(self, termo: str) -> dict:
+        """
+        Retorna o fornecedor de um produto pelo codigo ou nome.
+        """
         try:
-            resultado = queries.consultar_fornecedor(codigo)
+            # tenta por codigo exato primeiro
+            resultado = queries.consultar_fornecedor(termo)
             if resultado:
-                return {"encontrado": True, "fornecedor": resultado["fornecedor"], "contato": resultado["contato"]}
-            return {"encontrado": False, "codigo_buscado": codigo}
+                return {
+                    "encontrado": True,
+                    "fornecedor": resultado["fornecedor"],
+                    "contato": resultado["contato"],
+                }
+
+            # caso o termo seja nome, busca o codigo real e depois o fornecedor
+            resultados = queries.buscar_produto_por_nome(termo)
+            if resultados:
+                codigo_real = resultados[0]["codigo"]
+                resultado = queries.consultar_fornecedor(codigo_real)
+                if resultado:
+                    return {
+                        "encontrado": True,
+                        "fornecedor": resultado["fornecedor"],
+                        "contato": resultado["contato"],
+                    }
+
+            return {"encontrado": False, "codigo_buscado": termo}
+
         except Exception as e:
-            logger.error(f"Erro ao consultar fornecedor de {codigo}: {e}")
+            logger.error(f"Erro ao consultar fornecedor de {termo}: {e}")
             return {"encontrado": False, "erro": str(e)}
 
 
