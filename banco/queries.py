@@ -92,10 +92,7 @@ def consultar_fornecedor(codigo_produto: str):
 # -- Analiticos --------------------------------------------------------------
 
 def produtos_mais_vendidos(limite: int = 10):
-    """
-    Retorna os produtos com maior volume de vendas.
-    Corrigido: quantidade esta no relacionamento [:INCLUI], nao no no Venda.
-    """
+    """Retorna os produtos com maior volume de vendas."""
     with driver.session() as session:
         result = session.run("""
             MATCH (v:Venda)-[i:INCLUI]->(p:Produto)
@@ -117,4 +114,20 @@ def produtos_comprados_juntos(codigo_produto: str):
             ORDER BY vezes DESC
             LIMIT 5
         """, codigo=codigo_produto)
+        return result.data()
+
+
+# -- Busca por nome ----------------------------------------------------------
+
+def buscar_produto_por_nome(nome: str):
+    """Busca produtos pelo nome (busca parcial, case-insensitive)."""
+    with driver.session() as session:
+        result = session.run("""
+            MATCH (p:Produto)-[:TEM_ESTOQUE]->(e:Estoque)
+            WHERE toLower(p.nome) CONTAINS toLower($nome)
+            RETURN p.codigo AS codigo, p.nome AS nome,
+                   e.quantidade AS quantidade, e.minimo AS minimo
+            ORDER BY p.nome ASC
+            LIMIT 5
+        """, nome=nome)
         return result.data()
